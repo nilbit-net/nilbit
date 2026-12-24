@@ -1,0 +1,85 @@
+name: Release binaries
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach binaries to"
+        required: true
+        default: "v0.1.0"
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux-x86_64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact: nilbit-0.1.0-linux-x86_64.tar.gz
+            kind: tar
+          - label: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: nilbit-0.1.0-windows-x86_64.zip
+            kind: zip
+          - label: macos-arm64
+            os: macos-14
+            target: aarch64-apple-darwin
+            artifact: nilbit-0.1.0-macos-arm64.tar.gz
+            kind: tar
+          - label: macos-x86_64
+            os: macos-14
+            target: x86_64-apple-darwin
+            artifact: nilbit-0.1.0-macos-x86_64.tar.gz
+            kind: tar
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build (gpu+serve)
+        run: cargo build --release --features gpu,serve --target ${{ matrix.target }}
+      - name: Package binaries + models
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+          ART="${{ matrix.artifact }}"
+          ART="${ART/0.1.0/$VER}"
+          mkdir -p dist/models upload
+          cp "target/${{ matrix.target }}/release/html_extract"* dist/
+          cp "target/${{ matrix.target }}/release/alpr"* dist/
+          cp -r models/. dist/models/
+          cp README.md dist/
+          if [ "${{ matrix.kind }}" = "zip" ]; then
+            (cd dist && 7z a -tzip "../upload/$ART" . >/dev/null)
+          else
+            tar -czf "upload/$ART" -C dist .
+          fi
+          echo "ARTIFACT=$ART" >> "$GITHUB_ENV"
+          ls -lh upload/
+      - name: Ensure release exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "nilbit $TAG" --notes "nilbit $TAG binaries (Linux, Windows, macOS) with bundled CSR models."
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          gh release upload "$TAG" "upload/$ARTIFACT" --clobber
