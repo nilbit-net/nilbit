@@ -1,0 +1,10 @@
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ x86_64-macos, arm64-macos, arm64e-macos ]
+install-name:    '/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation'
+current-version: 1
+compatibility-version: 1
+exports:
+  - targets:     [ x86_64-macos, arm64-macos, arm64e-macos ]
+    symbols:     [ _CFAttributedStringCreateMutable, _CFBundleCopyBundleURL, _CFBundleCopyExecutableURL, _CFBundleCopyPrivateFrameworksURL, _CFBundleCopyResourcesDirectoryURL, _CFBundleCopySharedSupportURL, _CFBundleCreate, _CFBundleGetBundleWithIdentifier, _CFBundleGetFunctionPointerForName, _CFBundleGetInfoDictionary, _CFBundleGetMainBundle, _CFCopyDescription, _CFDataCreate, _CFDateGetAbsoluteTime, _CFEqual, _CFErrorCopyDescription, _CFErrorGetCode, _CFErrorGetDomain, _CFFileDescriptorCreate, _CFFileDescriptorCreateRunLoopSource, _CFFileDescriptorDisableCallBacks, _CFFileDescriptorEnableCallBacks, _CFFileDescriptorGetContext, _CFFileDescriptorGetNativeDescriptor, _CFFileDescriptorInvalidate, _CFFileDescriptorIsValid, _CFMachPortCreateRunLoopSource, _CFPropertyListCreateData, _CFPropertyListCreateWithData, _CFRelease, _CFRetain, _CFRunLoopAddObserver, _CFRunLoopAddSource, _CFRunLoopAddTimer, _CFRunLoopContainsObserver, _CFRunLoopContainsSource, _CFRunLoopContainsTimer, _CFRunLoopCopyCurrentMode, _CFRunLoopGetCurrent, _CFRunLoopGetMain, _CFRunLoopRemoveObserver, _CFRunLoopRemoveSource, _CFRunLoopRemoveTimer, _CFRunLoopRun, _CFRunLoopRunInMode, _CFRunLoopStop, _CFRunLoopTimerCreate, _CFShow, _CFStringCreateWithBytesNoCopy, _CFStringGetBytes, _CFStringGetCStringPtr, _CFStringGetLength, _CFTimeZoneCopyDefault, _CFTimeZoneGetName, _CFTimeZoneGetSecondsFromGMT, _CFURLCopyAbsoluteURL, _CFURLCopyFileSystemPath, _CFURLCreateWithFileSystemPath, _CFURLGetFileSystemRepresentation, _CFURLGetString, _CFUUIDCreate ]
+...
