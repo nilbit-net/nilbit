@@ -173,3 +173,67 @@ fn hx_norm_fwd(
 // AUX[0] = weighted mean BCE; G[off1] += weighted mean(sigmoid(z) - label).
 // IDX[r] holds the label, or PAD for a padding row.
 // P: t, off1 = bias, i0 = valid, s0 = pos_weight (1.0 preserves the old loss).
+
+// Per-document mean+max pooling broadcast: OUT [t, 2*cols] holds, per row, the
+// segment mean (first cols) and segment max (second cols) of IN over the
+// contiguous same-document segment in IDX. P: t, cols.
+@compute @workgroup_size(64)
+fn hx_pagepool_fwd(
+    @builtin(workgroup_id) wg: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let r = wg.y * 65535u + wg.x;
+    let i = wg.z * 64u + lid.x;
+    if (r >= PP.t || i >= PP.cols) {
+        return;
+    }
+    let doc = IDX[r];
+    if (doc == PAD) {
+        OUT[r * 2u * PP.cols + i] = 0.0;
+        OUT[r * 2u * PP.cols + PP.cols + i] = 0.0;
+        return;
+    }
+    var lo = r;
+    while (lo > 0u && same_doc(IDX[lo - 1u], doc)) {
+        lo -= 1u;
+    }
+    var hi = r;
+    while (hi + 1u < PP.t && same_doc(IDX[hi + 1u], doc)) {
+        hi += 1u;
+    }
+    var sum = 0.0;
+    var mx = IN[lo * PP.cols + i];
+    var rr = lo;
+    loop {
+        let v = IN[rr * PP.cols + i];
+        sum += v;
+        mx = max(mx, v);
+        if (rr >= hi) {
+            break;
+        }
+        rr += 1u;
+    }
+    OUT[r * 2u * PP.cols + i] = sum / f32(hi - lo + 1u);
+    OUT[r * 2u * PP.cols + PP.cols + i] = mx;
+}
+
+// Concatenate IN [t, i0], IN2 [t, i1-i0] and IN3 [t, cols-i1] into
+// OUT [t, cols]. P: t, cols, i0, i1.
+@compute @workgroup_size(64)
+fn hx_concat3(
+    @builtin(workgroup_id) wg: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let r = wg.y * 65535u + wg.x;
+    let i = wg.z * 64u + lid.x;
+    if (r >= PP.t || i >= PP.cols) {
+        return;
+    }
+    if (i < PP.i0) {
+        OUT[r * PP.cols + i] = IN[r * PP.i0 + i];
+    } else if (i < PP.i1) {
+        OUT[r * PP.cols + i] = IN2[r * (PP.i1 - PP.i0) + (i - PP.i0)];
+    } else {
+        OUT[r * PP.cols + i] = IN3[r * (PP.cols - PP.i1) + (i - PP.i1)];
+    }
+}

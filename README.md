@@ -15,8 +15,8 @@ code.
 ```rust
 use nilbit::{HtmlExtractor, AlprPipeline};
 
-// HTML article extraction (models/html_extract_v6.csr, 65.6 KB)
-let mut ex = HtmlExtractor::load("models/html_extract_v6.csr")?;
+// HTML article extraction (models/html_extract_v7.csr, 67.6 KB)
+let mut ex = HtmlExtractor::load("models/html_extract_v7.csr")?;
 let out = ex.extract(html)?;            // Extraction { title, text, blocks }
 let text = ex.extract_text(html)?;      // just the article text
 
@@ -30,7 +30,7 @@ let plate = pipe.run_path("plate.jpg")?; // PlateResult { text, bbox, confidence
 ```
 
 Measured on the untouched WCXB test split (502 pages), the HTML model scores
-**F1 0.853** (precision 0.860 / recall 0.846) at threshold 0.5. GPU forward:
+**F1 0.857** (precision 0.870 / recall 0.844) at threshold 0.5. GPU forward:
 0.67 ms/page at batch 1, 0.16 ms/page at batch 64 (CPU: 12.7 ms/page).
 
 Or depend on it from git:
@@ -59,7 +59,7 @@ Prebuilt engine binaries for these targets are attached to each
 the CLIs with the bundled `models/`:
 
 ```bash
-tar xzf nilbit-0.2.0-linux-aarch64.tar.gz
+tar xzf nilbit-0.3.0-linux-aarch64.tar.gz
 ./html_extract --file page.html
 ./alpr run --image plate.jpg
 ```
@@ -71,7 +71,8 @@ macOS note: release binaries are unsigned; run
 
 | File | Size | Description |
 |---|---:|---|
-| `html_extract_v6.csr` | 65.6 KB | HTML extractor, H=256 (default) |
+| `html_extract_v7.csr` | 67.6 KB | HTML extractor, H=256, page-pooled head (default) |
+| `html_extract_v6.csr` | 65.6 KB | HTML extractor, H=256 (previous) |
 | `html_extract_v5.csr` | 65.6 KB | HTML extractor, H=256 (previous) |
 | `html_extract_v4.csr` | 44.9 KB | HTML extractor, H=192 (fallback) |
 | `alpr_zoomer_v3.csr` | 38 KB | Stage-1 plate zoomer |

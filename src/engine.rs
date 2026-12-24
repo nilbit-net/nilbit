@@ -9,7 +9,7 @@
 //! ```no_run
 //! use nilbit::HtmlExtractor;
 //!
-//! let mut ex = HtmlExtractor::load("models/html_extract_v6.csr")?;
+//! let mut ex = HtmlExtractor::load("models/html_extract_v7.csr")?;
 //! let out = ex.extract_text("<html>…</html>")?;
 //! # Ok::<(), String>(())
 //! ```
@@ -245,7 +245,7 @@ mod tests {
 
     #[test]
     fn html_extractor_loads_and_extracts() {
-        let mut ex = HtmlExtractor::load(manifest_model("html_extract_v6.csr")).unwrap();
+        let mut ex = HtmlExtractor::load(manifest_model("html_extract_v7.csr")).unwrap();
         let html = "<html><body><nav>Home | About | Contact</nav>\
                     <h1>Real Heading</h1>\
                     <p>This is a substantial paragraph of genuine article prose \

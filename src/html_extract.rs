@@ -1781,6 +1781,21 @@ impl CsrBundle {
         let (xf, _) = rms_norm_rows(&x, h, final_norm);
         let head = self.tensor("head")?;
         let bias = self.tensor("bias")?[0];
+        // Page-pooled conditioning (v7+ bundles): head cols =
+        // h + feature_dim + 2*h (segment mean+max of xf appended).
+        // Older bundles have exactly h + feature_dim cols.
+        let pmean: Vec<f32> = (0..h)
+            .map(|i| xf.iter().skip(i).step_by(h).sum::<f32>() / n.max(1) as f32)
+            .collect();
+        let pmax: Vec<f32> = (0..h)
+            .map(|i| {
+                xf.iter()
+                    .skip(i)
+                    .step_by(h)
+                    .fold(f32::NEG_INFINITY, |a, &v| a.max(v))
+            })
+            .collect();
+        let pooled = head.len() == 3 * h + self.feature_dim;
         let mut logits = Vec::with_capacity(n);
         for (r, block) in doc.blocks.iter().enumerate() {
             let row = &xf[r * h..(r + 1) * h];
@@ -1790,6 +1805,12 @@ impl CsrBundle {
             }
             for (i, v) in block.features.iter().enumerate() {
                 z += head[h + i] * v;
+            }
+            if pooled {
+                let off = h + self.feature_dim;
+                for i in 0..h {
+                    z += head[off + i] * pmean[i] + head[off + h + i] * pmax[i];
+                }
             }
             logits.push(z);
         }

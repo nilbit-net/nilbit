@@ -48,6 +48,7 @@ struct Roles {
     in0: u32,
     out: u32,
     in2: u32,
+    in3: u32,
     aux: u32,
 }
 
@@ -91,13 +92,14 @@ struct FwdActs {
     hid: u32,
     rstd: u32,
     nf: u32,
+    pool: u32,
     hcat: u32,
     logits: u32,
     total: usize,
 }
 
 impl FwdActs {
-    fn new(hidden: usize, ff: usize, t: usize) -> Self {
+    fn new(hidden: usize, ff: usize, t: usize, head_cols: usize, pooled: bool) -> Self {
         let mut next = 0usize;
         let mut take = |n: usize| -> u32 {
             let o = next.div_ceil(64) * 64;
@@ -113,7 +115,8 @@ impl FwdActs {
         let hid = take(t * ff);
         let rstd = take(t);
         let nf = take(t * hidden);
-        let hcat = take(t * (hidden + FEATURE_DIM));
+        let pool = take(if pooled { t * 2 * hidden } else { 0 });
+        let hcat = take(t * head_cols);
         let logits = take(t);
         Self {
             feat,
@@ -125,6 +128,7 @@ impl FwdActs {
             hid,
             rstd,
             nf,
+            pool,
             hcat,
             logits,
             total: next,
@@ -149,6 +153,8 @@ pub struct GpuRunner {
     dense: DenseLayout,
     hidden: usize,
     ff: usize,
+    head_cols: usize,
+    pooled: bool,
     bias: f32,
     max_rows: usize,
     graphs: HashMap<usize, CachedGraph>,
@@ -162,6 +168,8 @@ const K_HEAD_FWD: usize = 3;
 const K_MIX_FWD: usize = 4;
 const K_NORM_FWD: usize = 5;
 const K_CONCAT: usize = 6;
+const K_POOL_FWD: usize = 7;
+const K_CONCAT3: usize = 8;
 
 impl GpuRunner {
     pub fn new(bundle: &CsrBundle, max_rows: usize) -> Result<Self, String> {
@@ -234,7 +242,14 @@ impl GpuRunner {
         let wq_buf = mk_buf(device, "hx.wq", (wq.len() * 4) as u64, ALL);
         let mask_buf = mk_buf(device, "hx.mask", (mask.len() * 4) as u64, ALL);
         let dummy = mk_buf(device, "hx.dummy", 16, ALL);
-        let max_acts = FwdActs::new(hidden, ff, max_rows);
+        let head_cols = bundle.tensor("head")?.len();
+        let pooled = head_cols == 3 * hidden + FEATURE_DIM;
+        if !pooled && head_cols != hidden + FEATURE_DIM {
+            return Err(format!(
+                "unexpected head width {head_cols} for hidden {hidden}"
+            ));
+        }
+        let max_acts = FwdActs::new(hidden, ff, max_rows, head_cols, pooled);
         let act = mk_buf(device, "hx.act", (max_acts.total * 4) as u64, ALL);
         let tokens = mk_buf(device, "hx.tokens", (max_rows * 2 * 4) as u64, ALL);
         let unif = mk_buf(
@@ -269,6 +284,8 @@ impl GpuRunner {
             pipeline(device, &shader_html, "hx_mix_fwd", &pll),
             pipeline(device, &shader_html, "hx_norm_fwd", &pll),
             pipeline(device, &shader_html, "hx_concat", &pll),
+            pipeline(device, &shader_html, "hx_pagepool_fwd", &pll),
+            pipeline(device, &shader_html, "hx_concat3", &pll),
         ];
         let bias_value = dense_w[dense.bias];
         Ok(Self {
@@ -287,6 +304,8 @@ impl GpuRunner {
             dense,
             hidden,
             ff,
+            head_cols,
+            pooled,
             bias: bias_value,
             max_rows,
             graphs: HashMap::new(),
@@ -323,7 +342,7 @@ impl GpuRunner {
             ));
         }
         let t = rows_req.div_ceil(128).max(1) * 128;
-        let acts = FwdActs::new(self.hidden, self.ff, t);
+        let acts = FwdActs::new(self.hidden, self.ff, t, self.head_cols, self.pooled);
         let graph = self.graph_for(t, acts)?;
 
         let mut feat = vec![0.0f32; t * FEATURE_DIM];
@@ -506,27 +525,70 @@ impl GpuRunner {
             },
             (t.min(65535) as u32, t.div_ceil(65535) as u32, 1),
         );
-        let head_cols = h + FEATURE_DIM;
-        push(
-            K_CONCAT,
-            P {
-                t: t as u32,
-                cols: head_cols as u32,
-                i0: h as u32,
-                ..P::default()
-            },
-            Roles {
-                in0: acts.nf,
-                in2: acts.feat,
-                out: acts.hcat,
-                ..Roles::default()
-            },
-            (
-                t.min(65535) as u32,
-                t.div_ceil(65535) as u32,
-                head_cols.div_ceil(64) as u32,
-            ),
-        );
+        let head_cols = self.head_cols;
+        if self.pooled {
+            push(
+                K_POOL_FWD,
+                P {
+                    t: t as u32,
+                    cols: h as u32,
+                    ..P::default()
+                },
+                Roles {
+                    in0: acts.nf,
+                    out: acts.pool,
+                    ..Roles::default()
+                },
+                (
+                    t.min(65535) as u32,
+                    t.div_ceil(65535) as u32,
+                    h.div_ceil(64) as u32,
+                ),
+            );
+            push(
+                K_CONCAT3,
+                P {
+                    t: t as u32,
+                    cols: head_cols as u32,
+                    i0: h as u32,
+                    i1: (h + FEATURE_DIM) as u32,
+                    ..P::default()
+                },
+                Roles {
+                    in0: acts.nf,
+                    in2: acts.feat,
+                    in3: acts.pool,
+                    out: acts.hcat,
+                    ..Roles::default()
+                },
+                (
+                    t.min(65535) as u32,
+                    t.div_ceil(65535) as u32,
+                    head_cols.div_ceil(64) as u32,
+                ),
+            );
+        } else {
+            push(
+                K_CONCAT,
+                P {
+                    t: t as u32,
+                    cols: head_cols as u32,
+                    i0: h as u32,
+                    ..P::default()
+                },
+                Roles {
+                    in0: acts.nf,
+                    in2: acts.feat,
+                    out: acts.hcat,
+                    ..Roles::default()
+                },
+                (
+                    t.min(65535) as u32,
+                    t.div_ceil(65535) as u32,
+                    head_cols.div_ceil(64) as u32,
+                ),
+            );
+        }
         push(
             K_HEAD_FWD,
             P {
@@ -577,7 +639,7 @@ impl GpuRunner {
             (8, heap(roles.in2)),
             (9, heap(roles.out)),
             (10, heap(roles.aux)),
-            (11, heap(roles.in0)),
+            (11, heap(if roles.in3 != 0 { roles.in3 } else { roles.in0 })),
             (12, self.tokens.as_entire_binding()),
             (13, self.dummy.as_entire_binding()),
             (14, self.dummy.as_entire_binding()),
