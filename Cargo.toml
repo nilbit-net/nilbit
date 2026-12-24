@@ -1,6 +1,6 @@
 [package]
 name = "nilbit"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Pure-Rust inference for NILBIT 1-bit block-sparse CSR models: HTML article extraction and license-plate recognition"
 license = "MIT OR Apache-2.0"
