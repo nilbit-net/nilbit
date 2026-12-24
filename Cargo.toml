@@ -1,0 +1,30 @@
+[package]
+name = "nilbit"
+version = "0.1.0"
+edition = "2024"
+description = "Pure-Rust inference for NILBIT 1-bit block-sparse CSR models: HTML article extraction and license-plate recognition"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/nilbit-net/nilbit"
+readme = "README.md"
+keywords = ["inference", "csr", "html-extraction", "alpr", "wgpu"]
+categories = ["command-line-utilities"]
+
+[features]
+default = []
+gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck"]
+serve = ["dep:axum", "dep:tokio", "dep:utoipa"]
+
+[dependencies]
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+wgpu = { version = "24", optional = true }
+pollster = { version = "0.4", optional = true }
+bytemuck = { version = "1", features = ["derive"], optional = true }
+axum = { version = "0.8", optional = true }
+tokio = { version = "1", optional = true, features = ["rt-multi-thread", "net", "signal"] }
+utoipa = { version = "5", optional = true }
+
+[profile.release]
+lto = "thin"
