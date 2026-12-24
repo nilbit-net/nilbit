@@ -12,12 +12,14 @@ categories = ["command-line-utilities"]
 [features]
 default = []
 gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck"]
+# Used by the (private) CLI binaries built in CI from this library.
 serve = ["dep:axum", "dep:tokio", "dep:utoipa"]
+cli = ["dep:rayon", "dep:serde_json"]
 
 [dependencies]
-rayon = "1"
+rayon = { version = "1", optional = true }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", optional = true }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 wgpu = { version = "24", optional = true }
 pollster = { version = "0.4", optional = true }

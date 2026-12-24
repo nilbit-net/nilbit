@@ -6,8 +6,11 @@
 //! HTML extractor) live here.
 
 pub mod alpr;
+pub mod engine;
 #[cfg(feature = "gpu")]
 pub mod gpu;
 pub mod html_extract;
 #[cfg(feature = "gpu")]
 pub mod html_extract_gpu;
+
+pub use engine::{AlprPipeline, Block, Extraction, HtmlExtractor, PlateResult};

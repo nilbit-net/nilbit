@@ -26,28 +26,74 @@ jobs:
             target: x86_64-unknown-linux-gnu
             artifact: nilbit-0.1.0-linux-x86_64.tar.gz
             kind: tar
+            features: "gpu,serve,cli"
+          - label: linux-aarch64
+            os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            artifact: nilbit-0.1.0-linux-aarch64.tar.gz
+            kind: tar
+            features: "cli"
+            cross_pkg: gcc-aarch64-linux-gnu
+            cross_linker: aarch64-linux-gnu-gcc
+            cross_env: CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER
+          - label: linux-armv7
+            os: ubuntu-latest
+            target: armv7-unknown-linux-gnueabihf
+            artifact: nilbit-0.1.0-linux-armv7.tar.gz
+            kind: tar
+            features: "cli"
+            cross_pkg: gcc-arm-linux-gnueabihf
+            cross_linker: arm-linux-gnueabihf-gcc
+            cross_env: CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNU_LINKER
           - label: windows-x86_64
             os: windows-latest
             target: x86_64-pc-windows-msvc
             artifact: nilbit-0.1.0-windows-x86_64.zip
             kind: zip
+            features: "gpu,serve,cli"
           - label: macos-arm64
             os: macos-latest
             target: aarch64-apple-darwin
             artifact: nilbit-0.1.0-macos-arm64.tar.gz
             kind: tar
+            features: "gpu,serve,cli"
           - label: macos-x86_64
             os: macos-latest
             target: x86_64-apple-darwin
             artifact: nilbit-0.1.0-macos-x86_64.tar.gz
             kind: tar
+            features: "gpu,serve,cli"
     steps:
       - uses: actions/checkout@v4
+      - name: Checkout private CLI sources
+        uses: actions/checkout@v4
+        with:
+          repository: nilbit-net/nilbit-train
+          token: ${{ secrets.RELEASE_PAT }}
+          path: private-cli-src
+      - name: Add CLI sources (private)
+        shell: bash
+        run: |
+          mkdir -p src/bin
+          cp private-cli-src/cli/html_extract.rs private-cli-src/cli/alpr.rs src/bin/
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - name: Build (gpu+serve)
-        run: cargo build --release --features gpu,serve --target ${{ matrix.target }}
+      - name: Install cross linker
+        if: matrix.cross_pkg != ''
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ${{ matrix.cross_pkg }}
+      - name: Build
+        shell: bash
+        env:
+          CROSS_ENV: ${{ matrix.cross_env }}
+          CROSS_LINKER: ${{ matrix.cross_linker }}
+        run: |
+          if [ -n "$CROSS_ENV" ]; then export "$CROSS_ENV=$CROSS_LINKER"; fi
+          FEAT=""
+          if [ -n "${{ matrix.features }}" ]; then FEAT="--features ${{ matrix.features }}"; fi
+          cargo build --release $FEAT --target ${{ matrix.target }}
       - name: Package binaries + models
         shell: bash
         run: |
@@ -74,7 +120,7 @@ jobs:
         shell: bash
         run: |
           TAG="${{ inputs.tag || github.ref_name }}"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "nilbit $TAG" --notes "nilbit $TAG binaries (Linux, Windows, macOS) with bundled CSR models."
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "nilbit $TAG" --notes "nilbit $TAG binaries (Linux x86_64/ARM, Windows, macOS) with bundled CSR models."
       - name: Upload to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,49 +1,71 @@
 # nilbit
 
-Pure-Rust inference for NILBIT 1-bit block-sparse CSR models. No Python, no
-training code — this repository contains only model loading, hand-crafted
-feature extraction, and the forward passes (CPU everywhere; optional `wgpu`
-GPU path for the HTML extractor).
+Pure-Rust **inference engine** for NILBIT 1-bit block-sparse CSR models.
+This repository is the engine: model loading, hand-crafted feature
+extraction, and forward passes (CPU by default; optional `wgpu` GPU path
+for the HTML extractor). It is designed to be embedded and cross-compiled —
+e.g. for ARM edge devices — not just run as a CLI. No Python, no training
+code.
 
 - Website: [nilbit.net](https://nilbit.net)
 - License: MIT OR Apache-2.0
 
-## Binaries
+## Use as a library
 
-### `html_extract` — web article extraction
+```rust
+use nilbit::{HtmlExtractor, AlprPipeline};
 
-Extracts the main article text from an HTML page with a 90% block-sparse
-1-bit model over 128 hand-crafted block features (256-block sliding windows,
-stride 128). Default bundle: `models/html_extract_v5.csr` (65.6 KB,
-H=256/FF=512/L=4), threshold 0.5.
+// HTML article extraction (models/html_extract_v5.csr, 65.6 KB)
+let mut ex = HtmlExtractor::load("models/html_extract_v5.csr")?;
+let out = ex.extract(html)?;            // Extraction { title, text, blocks }
+let text = ex.extract_text(html)?;      // just the article text
 
-Measured on the untouched WCXB test split (502 pages): **F1 0.851**,
-precision 0.852 / recall 0.850. GPU forward: 0.67 ms/page at batch 1,
-0.16 ms/page at batch 64 (CPU: 12.7 ms/page).
-
-```bash
-cargo build --release --features gpu,serve --bin html_extract
-
-./target/release/html_extract --file page.html                  # text (auto backend)
-./target/release/html_extract --file page.html --format json --verbose
-curl -s https://example.com | ./target/release/html_extract --format markdown
-
-./target/release/html_extract serve --host 127.0.0.1 --port 8080 --backend gpu
-# GET /health, /openapi.json, /docs;  POST /v1/extract, /v1/extract/batch
+// License-plate recognition (zoomer -> refiner -> CTC OCR)
+let pipe = AlprPipeline::load(
+    "models/alpr_zoomer_v3.csr",
+    Some("models/alpr_refiner.csr"),
+    "models/alpr_ocr_v3.csr",
+)?;
+let plate = pipe.run_path("plate.jpg")?; // PlateResult { text, bbox, confidence }
 ```
 
-### `alpr` — license-plate recognition (CPU)
+Measured on the untouched WCXB test split (502 pages), the HTML model scores
+**F1 0.851** (precision 0.852 / recall 0.850) at threshold 0.5. GPU forward:
+0.67 ms/page at batch 1, 0.16 ms/page at batch 64 (CPU: 12.7 ms/page).
 
-Three-stage pipeline: zoomer (plate localization, WBF box fusion) → corner
-refiner → CTC OCR, all over exported CSR bundles. Default bundles:
-`models/alpr_zoomer_v3.csr`, `models/alpr_refiner.csr`,
-`models/alpr_ocr_v3.csr` (or `alpr_ocr_v3b.csr`; override with
-`--zoom/--refine/--ocr`).
+Or depend on it from git:
+
+```toml
+[dependencies]
+nilbit = { git = "https://github.com/nilbit-net/nilbit" }
+```
+
+## Cross-compile for edge devices
+
+The default feature set is CPU-only and builds for any target Rust supports:
 
 ```bash
-cargo build --release --bin alpr
-./target/release/alpr run --image plate.jpg
+rustup target add aarch64-unknown-linux-gnu        # ARM64 (Pi 4/5,64-bit)
+rustup target add armv7-unknown-linux-gnueabihf    # ARMv7 (Pi 2/3, 32-bit)
+sudo apt-get install gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf
+
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+  cargo build --release --target aarch64-unknown-linux-gnu
 ```
+
+Prebuilt engine binaries for these targets are attached to each
+[GitHub release](https://github.com/nilbit-net/nilbit/releases)
+(`linux-aarch64`, `linux-armv7`, plus x86_64 desktop builds), each packaging
+the CLIs with the bundled `models/`:
+
+```bash
+tar xzf nilbit-0.1.0-linux-aarch64.tar.gz
+./html_extract --file page.html
+./alpr run --image plate.jpg
+```
+
+macOS note: release binaries are unsigned; run
+`xattr -dr com.apple.quarantine .` after download if Gatekeeper blocks them.
 
 ## Models (`models/`)
 
@@ -56,17 +78,18 @@ cargo build --release --bin alpr
 | `alpr_ocr_v3.csr` | 176 KB | Stage-3 CTC OCR |
 | `alpr_ocr_v3b.csr` | 176 KB | Stage-3 CTC OCR, alternate checkpoint |
 
+All models are exported `BQCSR001` bundles: 1-bit quantized weights stored as
+CSR bitmasks with per-row scales, plus dense tensors (norms, biases, heads).
+
 ## Build
 
 ```bash
-cargo build --release                                   # CPU binaries
-cargo build --release --features gpu                    # + GPU HTML inference
-cargo build --release --features gpu,serve              # + HTTP/OpenAPI server
+cargo build --release                # CPU-only engine (edge default)
+cargo build --release --features gpu # + GPU HTML inference (wgpu)
 cargo test --features gpu
 ```
 
-All models are exported `BQCSR001` bundles: 1-bit quantized weights stored as
-CSR bitmasks with per-row scales, plus dense tensors (norms, biases, heads).
-The same bundle format is used by both binaries and is loaded directly from
-`models/` (paths are configurable via `--model` / `--zoom` / `--refine` /
-`--ocr`).
+The `html_extract` / `alpr` command-line binaries (and the `html_extract`
+HTTP/OpenAPI server, `serve` feature) are built from the same engine in CI
+and distributed via [releases](https://github.com/nilbit-net/nilbit/releases);
+their sources are product tooling around the engine and are kept private.
