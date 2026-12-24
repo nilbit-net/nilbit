@@ -68,7 +68,7 @@ jobs:
       - name: Checkout private CLI sources
         uses: actions/checkout@v4
         with:
-          repository: nilbit-net/nilbit-train
+          repository: anilozdev/nilbit-train
           token: ${{ secrets.RELEASE_PAT }}
           path: private-cli-src
       - name: Add CLI sources (private)
