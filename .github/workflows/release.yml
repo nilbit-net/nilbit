@@ -44,7 +44,7 @@ jobs:
             features: "cli"
             cross_pkg: gcc-arm-linux-gnueabihf
             cross_linker: arm-linux-gnueabihf-gcc
-            cross_env: CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNU_LINKER
+            cross_env: CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER
           - label: windows-x86_64
             os: windows-latest
             target: x86_64-pc-windows-msvc
